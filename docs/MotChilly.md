@@ -9,3 +9,6 @@ HLS and DASH candidates are checked with the original link headers, 8 s timeout 
 
 ## Build 3: local diagnostics
 Every playback attempt logs status to Android Logcat tag `MotChillyDiag`. Watch-page and manifest response code, media type, CF presence, challenge indicator, extractor match and candidate count, and accepted total. Unmatched embeds receive at most one ordinary HTTPS HEAD request; HEAD can differ from GET. No access-control bypass. No raw URL path, query, token, cookie, or response body is logged by this diagnostic code. No log upload. Retrieve with `adb logcat -d -s MotChillyDiag:I` after reproducing; share only lines tagged MotChillyDiag. CloudStream may still show its standard no-links dialog.
+
+## Build 4: server selection
+Select MotChilly (automatic, tries all detected servers) or MotChilly - Máy chủ 1 through 4 in the CloudStream provider picker before searching/opening a film. Manual choices refer to the current episode's website order and do not fall back to other servers. The same catalog appears under each provider. Normal validated links show the website server label where possible; unsupported links remain excluded. No change to access controls or extractor support. Logcat now reports selected=auto or a server number. Device playback is not verified by the build.
