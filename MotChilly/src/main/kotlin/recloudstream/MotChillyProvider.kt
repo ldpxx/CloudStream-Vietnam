@@ -10,8 +10,8 @@ import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLEncoder
 
-class MotChillyProvider : MainAPI() {
-    override var name = "MotChilly"
+class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
+    override var name = selectedServer?.let { "MotChilly - Máy chủ $it" } ?: "MotChilly"
     override var mainUrl = "https://motchilly.shop"
     override var lang = "vi"
     override val hasMainPage = true
@@ -187,7 +187,7 @@ class MotChillyProvider : MainAPI() {
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        diagnostic("version=3 phase=start")
+        diagnostic("version=4 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
         val watchUrl = own(data, episodePath) ?: run {
             diagnostic("phase=watch result=INVALID_WATCH_URL")
             return false
@@ -205,17 +205,23 @@ class MotChillyProvider : MainAPI() {
         val doc = page.document
         val servers = doc.select("a.streaming-server[data-link]").distinctBy { it.attr("data-link") }
         diagnostic("phase=watch servers=" + servers.size)
+        if (selectedServer != null && selectedServer !in 1..servers.size) {
+            diagnostic("phase=end accepted=0 result=SELECTED_SERVER_UNAVAILABLE")
+            return false
+        }
         var found = false
         var accepted = 0
         for ((index, server) in servers.withIndex()) {
             val number = index + 1
+            if (selectedServer != null && number != selectedServer) continue
             val raw = server.attr("data-link")
             val link = absolute(raw, watchUrl)
             if (link == null) {
                 diagnostic("server=$number phase=source result=INSECURE_OR_INVALID_URL")
                 continue
             }
-            val label = server.text().trim().ifBlank { "Server $number" }
+            val serverTitle = server.text().trim().take(80)
+            val label = "Máy chủ $number" + if (serverTitle.isBlank()) "" else " · $serverTitle"
             val path = URI(link).path.orEmpty().lowercase()
             diagnostic("server=$number phase=source host=" + hostOnly(link))
             try {
@@ -232,7 +238,20 @@ class MotChillyProvider : MainAPI() {
                             diagnoseEmbed(link, watchUrl, number)
                         }
                         for (candidate in candidates.toList().distinctBy { it.url }) {
-                            if (isPlayableManifest(candidate, number)) { callback(candidate); found = true; accepted++ }
+                            if (isPlayableManifest(candidate, number)) {
+                                // Preserve extractor identity and playback metadata. Only relabel plain links;
+                                // specialized link subclasses may carry additional metadata.
+                                val named = if (candidate.javaClass == ExtractorLink::class.java) {
+                                    newExtractorLink(candidate.source, "$label · ${candidate.name}", candidate.url, candidate.type) {
+                                        referer = candidate.referer
+                                        quality = candidate.quality
+                                        headers = candidate.headers
+                                        extractorData = candidate.extractorData
+                                        audioTracks = candidate.audioTracks
+                                    }
+                                } else candidate
+                                callback(named); found = true; accepted++
+                            }
                         }
                     }
                     else -> diagnostic("server=$number phase=source result=UNSUPPORTED_TYPE")
