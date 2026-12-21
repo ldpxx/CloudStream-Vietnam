@@ -1,0 +1,58 @@
+name: Build CloudStream extensions
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+permissions:
+  contents: write
+concurrency:
+  group: extension-build
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.12'
+      - name: Build plugins
+        run: gradle --no-daemon make makePluginsJson ensureJarCompatibility
+      - name: Verify artifacts
+        run: |
+          mkdir -p "$RUNNER_TEMP/cloudstream-release"
+          cp OpenMediaDemo/build/*.cs3 "$RUNNER_TEMP/cloudstream-release/"
+          if compgen -G 'OpenMediaDemo/build/*.jar' >/dev/null; then cp OpenMediaDemo/build/*.jar "$RUNNER_TEMP/cloudstream-release/"; fi
+          cp build/plugins.json "$RUNNER_TEMP/cloudstream-release/"
+          python -m json.tool "$RUNNER_TEMP/cloudstream-release/plugins.json"
+          test -s "$RUNNER_TEMP/cloudstream-release/OpenMediaDemo.cs3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudstream-extensions
+          path: ${{ runner.temp }}/cloudstream-release
+      - name: Publish successful build
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin builds; then
+            git fetch origin builds
+            git switch -c builds --track origin/builds
+          else
+            git switch --orphan builds
+          fi
+          cp "$RUNNER_TEMP/cloudstream-release/"* .
+          git add -- *.cs3 plugins.json
+          if compgen -G '*.jar' >/dev/null; then git add -- *.jar; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish verified CloudStream build"
+            git push origin builds
+          fi
