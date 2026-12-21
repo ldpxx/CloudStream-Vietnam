@@ -6,3 +6,6 @@ CI verifies the build and publication, not playback. On Android TV check six row
 
 ## Build 2: manifest validation
 HLS and DASH candidates are checked with the original link headers, 8 s timeout and normal HTTP status/content validation. Invalid manifests are omitted, remaining supported candidates are tried. This does not support newly incompatible embed hosts and does not bypass access restrictions. Device playback still requires confirmation.
+
+## Build 3: local diagnostics
+Every playback attempt logs status to Android Logcat tag `MotChillyDiag`. Watch-page and manifest response code, media type, CF presence, challenge indicator, extractor match and candidate count, and accepted total. Unmatched embeds receive at most one ordinary HTTPS HEAD request; HEAD can differ from GET. No access-control bypass. No raw URL path, query, token, cookie, or response body is logged by this diagnostic code. No log upload. Retrieve with `adb logcat -d -s MotChillyDiag:I` after reproducing; share only lines tagged MotChillyDiag. CloudStream may still show its standard no-links dialog.

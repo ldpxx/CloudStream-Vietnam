@@ -111,54 +111,138 @@ class MotChillyProvider : MainAPI() {
             posterUrl = img; plot = summary; year = release; tags = genres
         }
     }
-    /**
-     * Only accept manifest links whose normal HTTP response is a real manifest.
-     * Do not bypass authentication, DRM, challenges or other access restrictions.
-     */
-    private suspend fun isPlayableManifest(link: ExtractorLink): Boolean {
-        if (absolute(link.url) == null) return false
-        if (link.type != ExtractorLinkType.M3U8 && link.type != ExtractorLinkType.DASH) return true
+    // Local Android log only. Never log URL paths, query strings, cookies, tokens,
+    // response bodies or exception messages (which can contain private URLs).
+    private fun diagnostic(message: String) {
+        android.util.Log.i("MotChillyDiag", message)
+    }
+
+    private fun hostOnly(url: String): String =
+        runCatching { URI(url).host ?: "unknown" }.getOrDefault("unknown")
+
+    private fun mimeOnly(value: String?): String =
+        value.orEmpty().substringBefore(';').replace(Regex("[^a-zA-Z0-9/+.\\-]"), "").take(80).ifBlank { "unknown" }
+
+    private fun resultCode(status: Int, challenge: Boolean): String = when {
+        challenge -> "CLOUDFLARE_CHALLENGE"
+        status == 401 || status == 403 -> "ACCESS_DENIED"
+        status == 429 -> "RATE_LIMITED"
+        status >= 400 -> "HTTP_ERROR"
+        else -> "HTTP_RESPONSE"
+    }
+
+    // Read normal HTTP headers of an embed which returned no links. This is a
+    // single diagnostic HEAD request, not an attempt to solve a challenge.
+    // A HEAD response is not proof that GET or playback works.
+    private suspend fun diagnoseEmbed(url: String, watchUrl: String, number: Int) {
+        try {
+            val response = app.head(url, referer = watchUrl, timeout = 5L)
+            val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
+            diagnostic("server=$number phase=embed_head host=" + hostOnly(url) +
+                " http=" + response.code + " mime=" + mimeOnly(response.headers["content-type"]) +
+                " cf=" + (response.headers["cf-ray"] != null) +
+                " result=" + resultCode(response.code, challenge))
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            diagnostic("server=$number phase=embed_head result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+        }
+    }
+
+    /** Validate direct manifests without changing access controls or credentials. */
+    private suspend fun isPlayableManifest(link: ExtractorLink, number: Int): Boolean {
+        if (absolute(link.url) == null) {
+            diagnostic("server=$number phase=manifest result=UNSUPPORTED_URL")
+            return false
+        }
+        if (link.type != ExtractorLinkType.M3U8 && link.type != ExtractorLinkType.DASH) {
+            diagnostic("server=$number phase=media type=" + link.type.name + " result=NOT_MANIFEST")
+            return true
+        }
         return try {
             val response = app.get(link.url, headers = link.getAllHeaders(), timeout = 8L)
             val body = response.text.trimStart('\uFEFF', ' ', '\r', '\n', '\t')
-            if (!response.isSuccessful) return false
-            when (link.type) {
+            val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
+            val mime = mimeOnly(response.headers["content-type"])
+            val valid = response.isSuccessful && !challenge && when (link.type) {
                 ExtractorLinkType.M3U8 ->
                     body.lineSequence().firstOrNull()?.trim() == "#EXTM3U" &&
                     body.lineSequence().any { it.startsWith("#EXTINF:") || it.startsWith("#EXT-X-STREAM-INF:") || it.startsWith("#EXT-X-PART:") }
                 ExtractorLinkType.DASH -> Regex("""<(?:[a-zA-Z_][\w.-]*:)?MPD(?:\s|>)""").containsMatchIn(body)
                 else -> false
             }
+            val result = when {
+                challenge || !response.isSuccessful -> resultCode(response.code, challenge)
+                valid -> "MANIFEST_VALID"
+                else -> "MANIFEST_INVALID"
+            }
+            diagnostic("server=$number phase=manifest host=" + hostOnly(link.url) +
+                " type=" + link.type.name + " http=" + response.code + " mime=" + mime +
+                " cf=" + (response.headers["cf-ray"] != null) + " result=" + result)
+            valid
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { false }
+        catch (e: Exception) {
+            diagnostic("server=$number phase=manifest result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+            false
+        }
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        val watchUrl = own(data, episodePath) ?: return false
-        val doc = app.get(watchUrl).document
+        diagnostic("version=3 phase=start")
+        val watchUrl = own(data, episodePath) ?: run {
+            diagnostic("phase=watch result=INVALID_WATCH_URL")
+            return false
+        }
+        val page = try { app.get(watchUrl, timeout = 10L) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            diagnostic("phase=watch result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+            return false
+        }
+        val challenge = page.headers["cf-mitigated"]?.equals("challenge", true) == true
+        diagnostic("phase=watch http=" + page.code + " mime=" + mimeOnly(page.headers["content-type"]) +
+            " cf=" + (page.headers["cf-ray"] != null) + " result=" + resultCode(page.code, challenge))
+        if (!page.isSuccessful || challenge) return false
+        val doc = page.document
+        val servers = doc.select("a.streaming-server[data-link]").distinctBy { it.attr("data-link") }
+        diagnostic("phase=watch servers=" + servers.size)
         var found = false
-        for ((index, server) in doc.select("a.streaming-server[data-link]").distinctBy { it.attr("data-link") }.withIndex()) {
-            val link = absolute(server.attr("data-link"), watchUrl) ?: continue
-            val label = server.text().trim().ifBlank { "Server " + (index + 1) }
+        var accepted = 0
+        for ((index, server) in servers.withIndex()) {
+            val number = index + 1
+            val raw = server.attr("data-link")
+            val link = absolute(raw, watchUrl)
+            if (link == null) {
+                diagnostic("server=$number phase=source result=INSECURE_OR_INVALID_URL")
+                continue
+            }
+            val label = server.text().trim().ifBlank { "Server $number" }
             val path = URI(link).path.orEmpty().lowercase()
+            diagnostic("server=$number phase=source host=" + hostOnly(link))
             try {
                 when {
                     path.endsWith(".m3u8") || path.endsWith(".mp4") -> {
                         val candidate = newExtractorLink(name, label, link, if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) { referer = watchUrl }
-                        if (isPlayableManifest(candidate)) { callback(candidate); found = true }
+                        if (isPlayableManifest(candidate, number)) { callback(candidate); found = true; accepted++ }
                     }
                     server.attr("data-type").equals("embed", true) -> {
-                        // Use only existing supported extractors. No authentication or protection bypass.
                         val candidates = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
-                        loadExtractor(link, watchUrl, subtitleCallback) { result -> candidates.add(result) }
+                        val handled = loadExtractor(link, watchUrl, subtitleCallback) { result -> candidates.add(result) }
+                        diagnostic("server=$number phase=extractor handled=$handled candidates=" + candidates.size)
+                        if (candidates.isEmpty()) {
+                            diagnoseEmbed(link, watchUrl, number)
+                        }
                         for (candidate in candidates.toList().distinctBy { it.url }) {
-                            if (isPlayableManifest(candidate)) { callback(candidate); found = true }
+                            if (isPlayableManifest(candidate, number)) { callback(candidate); found = true; accepted++ }
                         }
                     }
+                    else -> diagnostic("server=$number phase=source result=UNSUPPORTED_TYPE")
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* Unsupported source: continue other options. */ }
+            catch (e: Exception) {
+                diagnostic("server=$number phase=source result=FAILED kind=" + e.javaClass.simpleName)
+            }
         }
+        diagnostic("phase=end accepted=$accepted result=" + if (found) "LINKS_AVAILABLE" else "NO_COMPATIBLE_LINKS")
         return found
     }
 }
