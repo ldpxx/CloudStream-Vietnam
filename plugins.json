@@ -1,0 +1,23 @@
+[
+    {
+        "jarFileSize": 20703,
+        "fileHash": "sha256-751ea1646f07d4ce656b5587f6683e60ea2ddd95b6e300eb2bd42d671be843b8",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/ldpxx/CloudStream-Vietnam",
+        "fileSize": 6364,
+        "status": 3,
+        "authors": [
+            "CloudStream Vietnam"
+        ],
+        "tvTypes": [
+            "Movie"
+        ],
+        "version": 1,
+        "internalName": "OpenMediaDemo",
+        "jarUrl": "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds/OpenMediaDemo.jar",
+        "description": "Video m\u1eabu c\u00f3 gi\u1ea5y ph\u00e9p m\u1edf, d\u00f9ng \u0111\u1ec3 ki\u1ec3m th\u1eed CloudStream.",
+        "url": "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds/OpenMediaDemo.cs3",
+        "name": "OpenMediaDemo",
+        "jarHash": "sha256-cefd3247c2b8ab49db977537d20e6831f3f3c08b6593e88b469603d96f0d192c"
+    }
+]
