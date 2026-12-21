@@ -1,0 +1,8 @@
+{
+  "name": "CloudStream Vietnam",
+  "description": "Tiện ích tiếng Việt cho nguồn media được phép; bản thử nghiệm.",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds/plugins.json"
+  ]
+}
