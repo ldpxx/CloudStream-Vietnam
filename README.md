@@ -4,7 +4,7 @@ Kho thử nghiệm Extension cho CloudStream, sử dụng nguồn nội dung đ�
 
 ## Trạng thái
 - OpenMediaDemo: mẫu kiểm thử phát video có giấy phép CC BY 3.0.
-- MotChilly: chưa tích hợp; chưa thể kiểm tra nguồn do quyền truy cập bị từ chối. Chưa có xác minh quyền phân phối.
+- MotChilly (beta): danh mục, tìm kiếm, metadata và tập phim theo HTML đã quan sát. Hỗ trợ nguồn HTTPS MP4/HLS công khai hoặc extractor tích hợp sẵn của CloudStream; server nhúng chưa được đảm bảo tương thích. Chỉ dùng cho nội dung có quyền tích hợp; không vượt xác thực, DRM hoặc bảo vệ truy cập.
 
 ## Cài đặt (sau khi workflow Build thành công)
 Thêm kho trong CloudStream bằng URL:

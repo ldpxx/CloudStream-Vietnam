@@ -1,2 +1,2 @@
 rootProject.name = "CloudStreamVietnam"
-include("OpenMediaDemo")
+include("OpenMediaDemo", "MotChilly")

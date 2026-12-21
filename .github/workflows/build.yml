@@ -31,11 +31,14 @@ jobs:
       - name: Verify artifacts
         run: |
           mkdir -p "$RUNNER_TEMP/cloudstream-release"
-          cp OpenMediaDemo/build/*.cs3 "$RUNNER_TEMP/cloudstream-release/"
-          if compgen -G 'OpenMediaDemo/build/*.jar' >/dev/null; then cp OpenMediaDemo/build/*.jar "$RUNNER_TEMP/cloudstream-release/"; fi
+          for module in OpenMediaDemo MotChilly; do
+            cp "$module"/build/*.cs3 "$RUNNER_TEMP/cloudstream-release/"
+            if compgen -G "$module/build/*.jar" >/dev/null; then cp "$module"/build/*.jar "$RUNNER_TEMP/cloudstream-release/"; fi
+          done
           cp build/plugins.json "$RUNNER_TEMP/cloudstream-release/"
           python -m json.tool "$RUNNER_TEMP/cloudstream-release/plugins.json"
           test -s "$RUNNER_TEMP/cloudstream-release/OpenMediaDemo.cs3"
+          test -s "$RUNNER_TEMP/cloudstream-release/MotChilly.cs3"
       - uses: actions/upload-artifact@v4
         with:
           name: cloudstream-extensions
