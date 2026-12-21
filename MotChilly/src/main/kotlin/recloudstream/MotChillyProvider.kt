@@ -111,6 +111,28 @@ class MotChillyProvider : MainAPI() {
             posterUrl = img; plot = summary; year = release; tags = genres
         }
     }
+    /**
+     * Only accept manifest links whose normal HTTP response is a real manifest.
+     * Do not bypass authentication, DRM, challenges or other access restrictions.
+     */
+    private suspend fun isPlayableManifest(link: ExtractorLink): Boolean {
+        if (absolute(link.url) == null) return false
+        if (link.type != ExtractorLinkType.M3U8 && link.type != ExtractorLinkType.DASH) return true
+        return try {
+            val response = app.get(link.url, headers = link.getAllHeaders(), timeout = 8L)
+            val body = response.text.trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+            if (!response.isSuccessful) return false
+            when (link.type) {
+                ExtractorLinkType.M3U8 ->
+                    body.lineSequence().firstOrNull()?.trim() == "#EXTM3U" &&
+                    body.lineSequence().any { it.startsWith("#EXTINF:") || it.startsWith("#EXT-X-STREAM-INF:") || it.startsWith("#EXT-X-PART:") }
+                ExtractorLinkType.DASH -> Regex("""<(?:[a-zA-Z_][\w.-]*:)?MPD(?:\s|>)""").containsMatchIn(body)
+                else -> false
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { false }
+    }
+
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
         val watchUrl = own(data, episodePath) ?: return false
         val doc = app.get(watchUrl).document
@@ -122,12 +144,16 @@ class MotChillyProvider : MainAPI() {
             try {
                 when {
                     path.endsWith(".m3u8") || path.endsWith(".mp4") -> {
-                        callback(newExtractorLink(name, label, link, if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) { referer = watchUrl })
-                        found = true
+                        val candidate = newExtractorLink(name, label, link, if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) { referer = watchUrl }
+                        if (isPlayableManifest(candidate)) { callback(candidate); found = true }
                     }
                     server.attr("data-type").equals("embed", true) -> {
                         // Use only existing supported extractors. No authentication or protection bypass.
-                        loadExtractor(link, watchUrl, subtitleCallback) { result -> callback(result); found = true }
+                        val candidates = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
+                        loadExtractor(link, watchUrl, subtitleCallback) { result -> candidates.add(result) }
+                        for (candidate in candidates.toList().distinctBy { it.url }) {
+                            if (isPlayableManifest(candidate)) { callback(candidate); found = true }
+                        }
                     }
                 }
             } catch (e: CancellationException) { throw e }
