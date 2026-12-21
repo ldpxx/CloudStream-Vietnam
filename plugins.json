@@ -1,9 +1,9 @@
 [
     {
-        "fileHash": "sha256-b8824867eaf1cafe1668bedd95c244863cb4bbd2c957798d3deceeb759961b6d",
+        "fileHash": "sha256-b74f7a6b49b5907b75eca42d0fd7ab1c54df0ad653be772d7582e6843ec7c92c",
         "apiVersion": 1,
         "repositoryUrl": "https://github.com/ldpxx/CloudStream-Vietnam",
-        "fileSize": 30075,
+        "fileSize": 32954,
         "status": 3,
         "authors": [
             "CloudStream Vietnam"
@@ -12,9 +12,9 @@
             "Movie",
             "TvSeries"
         ],
-        "version": 3,
+        "version": 4,
         "internalName": "MotChilly",
-        "description": "MotChilly (beta): ch\u1ea9n \u0111o\u00e1n ngu\u1ed3n ph\u00e1t qua Logcat (MotChillyDiag).",
+        "description": "MotChilly (beta): t\u1ef1 \u0111\u1ed9ng ho\u1eb7c ch\u1ecdn M\u00e1y ch\u1ee7 1\u20134; ki\u1ec3m tra ngu\u1ed3n v\u00e0 nh\u1eadt k\u00fd MotChillyDiag.",
         "url": "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds/MotChilly.cs3",
         "name": "MotChilly"
     },
