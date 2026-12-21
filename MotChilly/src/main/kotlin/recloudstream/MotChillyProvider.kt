@@ -131,20 +131,58 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
         else -> "HTTP_RESPONSE"
     }
 
-    // Read normal HTTP headers of an embed which returned no links. This is a
-    // single diagnostic HEAD request, not an attempt to solve a challenge.
-    // A HEAD response is not proof that GET or playback works.
-    private suspend fun diagnoseEmbed(url: String, watchUrl: String, number: Int) {
-        try {
-            val response = app.head(url, referer = watchUrl, timeout = 5L)
-            val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
+    // Only standard, explicitly published HTML5 media elements. Never execute
+    // scripts, decode obfuscated URLs, solve challenges, or import credentials.
+    private fun publicMediaType(url: String, mime: String = ""): ExtractorLinkType? {
+        val path = URI(url).path.orEmpty().lowercase()
+        val type = mime.substringBefore(';').trim().lowercase()
+        return when {
+            path.endsWith(".m3u8") || type == "application/vnd.apple.mpegurl" ||
+                type == "application/x-mpegurl" -> ExtractorLinkType.M3U8
+            path.endsWith(".mpd") || type == "application/dash+xml" -> ExtractorLinkType.DASH
+            path.endsWith(".mp4") || path.endsWith(".webm") ||
+                type == "video/mp4" || type == "video/webm" -> ExtractorLinkType.VIDEO
+            else -> null
+        }
+    }
+
+    private suspend fun publicHtmlCandidates(url: String, watchUrl: String, label: String, number: Int): List<ExtractorLink> {
+        return try {
+            val head = app.head(url, referer = watchUrl, timeout = 5L)
+            val headChallenge = head.headers["cf-mitigated"]?.equals("challenge", true) == true
+            val headMime = mimeOnly(head.headers["content-type"])
             diagnostic("server=$number phase=embed_head host=" + hostOnly(url) +
-                " http=" + response.code + " mime=" + mimeOnly(response.headers["content-type"]) +
+                " http=" + head.code + " mime=" + headMime +
+                " cf=" + (head.headers["cf-ray"] != null) +
+                " result=" + resultCode(head.code, headChallenge))
+            if (!head.isSuccessful || headChallenge || headMime != "text/html") return emptyList()
+
+            val response = app.get(url, referer = watchUrl, timeout = 8L)
+            val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
+            val mime = mimeOnly(response.headers["content-type"])
+            diagnostic("server=$number phase=html5 http=" + response.code + " mime=" + mime +
                 " cf=" + (response.headers["cf-ray"] != null) +
                 " result=" + resultCode(response.code, challenge))
+            if (!response.isSuccessful || challenge || mime != "text/html") return emptyList()
+
+            val candidates = response.document.select("video[src], video source[src]")
+                .mapNotNull { element ->
+                    val raw = element.attr("src").trim()
+                    if (raw.isBlank()) return@mapNotNull null
+                    val mediaUrl = absolute(raw, url) ?: return@mapNotNull null
+                    val type = publicMediaType(mediaUrl, element.attr("type")) ?: return@mapNotNull null
+                    mediaUrl to type
+                }.distinctBy { it.first }.take(3)
+            diagnostic("server=$number phase=html5 candidates=" + candidates.size)
+            val links = mutableListOf<ExtractorLink>()
+            for ((mediaUrl, type) in candidates) {
+                links.add(newExtractorLink(name, "$label · HTML5", mediaUrl, type) { referer = url })
+            }
+            links
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            diagnostic("server=$number phase=embed_head result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+            diagnostic("server=$number phase=html5 result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+            emptyList()
         }
     }
 
@@ -154,9 +192,27 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
             diagnostic("server=$number phase=manifest result=UNSUPPORTED_URL")
             return false
         }
+        if (link.type == ExtractorLinkType.VIDEO) {
+            return try {
+                val response = app.head(link.url, headers = link.getAllHeaders(), timeout = 5L)
+                val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
+                val mime = mimeOnly(response.headers["content-type"])
+                val valid = response.isSuccessful && !challenge &&
+                    (mime.startsWith("video/") || mime == "application/octet-stream")
+                diagnostic("server=$number phase=media http=" + response.code + " mime=" + mime +
+                    " cf=" + (response.headers["cf-ray"] != null) +
+                    " result=" + (if (challenge || !response.isSuccessful) resultCode(response.code, challenge)
+                        else if (valid) "VIDEO_HEADERS_VALID" else "VIDEO_HEADERS_INVALID"))
+                valid
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                diagnostic("server=$number phase=media result=REQUEST_FAILED kind=" + e.javaClass.simpleName)
+                false
+            }
+        }
         if (link.type != ExtractorLinkType.M3U8 && link.type != ExtractorLinkType.DASH) {
-            diagnostic("server=$number phase=media type=" + link.type.name + " result=NOT_MANIFEST")
-            return true
+            diagnostic("server=$number phase=media type=" + link.type.name + " result=UNSUPPORTED_TYPE")
+            return false
         }
         return try {
             val response = app.get(link.url, headers = link.getAllHeaders(), timeout = 8L)
@@ -187,7 +243,7 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        diagnostic("version=4 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
+        diagnostic("version=5 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
         val watchUrl = own(data, episodePath) ?: run {
             diagnostic("phase=watch result=INVALID_WATCH_URL")
             return false
@@ -222,21 +278,19 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
             }
             val serverTitle = server.text().trim().take(80)
             val label = "Máy chủ $number" + if (serverTitle.isBlank()) "" else " · $serverTitle"
-            val path = URI(link).path.orEmpty().lowercase()
+            val directType = publicMediaType(link)
             diagnostic("server=$number phase=source host=" + hostOnly(link))
             try {
                 when {
-                    path.endsWith(".m3u8") || path.endsWith(".mp4") -> {
-                        val candidate = newExtractorLink(name, label, link, if (path.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) { referer = watchUrl }
+                    directType != null -> {
+                        val candidate = newExtractorLink(name, label, link, directType) { referer = watchUrl }
                         if (isPlayableManifest(candidate, number)) { callback(candidate); found = true; accepted++ }
                     }
                     server.attr("data-type").equals("embed", true) -> {
                         val candidates = java.util.Collections.synchronizedList(mutableListOf<ExtractorLink>())
                         val handled = loadExtractor(link, watchUrl, subtitleCallback) { result -> candidates.add(result) }
                         diagnostic("server=$number phase=extractor handled=$handled candidates=" + candidates.size)
-                        if (candidates.isEmpty()) {
-                            diagnoseEmbed(link, watchUrl, number)
-                        }
+                        val before = accepted
                         for (candidate in candidates.toList().distinctBy { it.url }) {
                             if (isPlayableManifest(candidate, number)) {
                                 // Preserve extractor identity and playback metadata. Only relabel plain links;
@@ -251,6 +305,13 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
                                     }
                                 } else candidate
                                 callback(named); found = true; accepted++
+                            }
+                        }
+                        if (accepted == before) {
+                            for (candidate in publicHtmlCandidates(link, watchUrl, label, number)) {
+                                if (isPlayableManifest(candidate, number)) {
+                                    callback(candidate); found = true; accepted++
+                                }
                             }
                         }
                     }
