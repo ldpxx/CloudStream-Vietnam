@@ -1,6 +1,6 @@
-version = 6
+version = 7
 cloudstream {
-    description = "MotChilly v6 recovery beta: lựa chọn máy chủ, kiểm tra HLS theo cấu trúc."
+    description = "MotChilly v7 test: StreamC public player configuration adapter, validated HLS."
     authors = listOf("CloudStream Vietnam", "Phisher98 (architecture reference)")
     status = 3
     tvTypes = listOf("Movie", "TvSeries")
@@ -9,4 +9,5 @@ cloudstream {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
