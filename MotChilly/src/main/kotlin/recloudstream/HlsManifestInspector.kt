@@ -18,24 +18,25 @@ internal object HlsManifestInspector {
         var variants = 0
         var parts = 0
         var missing = false
-        for ((i, line) in lines.withIndex()) {
+        var pending = 0 // 1 = media segment, 2 = variant
+        for (line in lines.drop(1)) {
             when {
                 line.startsWith("#EXTINF:") || line.startsWith("#EXT-X-STREAM-INF:") -> {
-                    val uri = lines.drop(i + 1).firstOrNull { !it.startsWith("#") || it.startsWith("#EXT") }
-                    if (uri == null || uri.startsWith("#")) {
-                        missing = true
-                    } else if (line.startsWith("#EXTINF:")) {
-                        segments++
-                    } else {
-                        variants++
-                    }
+                    if (pending != 0) missing = true
+                    pending = if (line.startsWith("#EXTINF:")) 1 else 2
                 }
                 line.startsWith("#EXT-X-PART:") -> {
                     if (Regex("(?:^|,)URI=\"[^\"]+\"").containsMatchIn(line.substringAfter(':'))) parts++
                     else missing = true
                 }
+                !line.startsWith("#") -> {
+                    if (pending == 1) segments++
+                    if (pending == 2) variants++
+                    pending = 0
+                }
             }
         }
+        if (pending != 0) missing = true
         if (variants > 0 && (segments > 0 || parts > 0)) return Kind.MIXED_PLAYLIST
         if (missing) return Kind.MISSING_URI
         return when {
