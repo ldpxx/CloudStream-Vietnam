@@ -2,7 +2,7 @@ name: Build CloudStream extensions
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, motchilly-v6-recovery]
     paths-ignore: ['**.md']
 permissions:
   contents: write
@@ -26,6 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.12'
+      - name: Run HLS unit tests
+        run: gradle --no-daemon :MotChilly:testDebugUnitTest
       - name: Build plugins
         run: gradle --no-daemon make makePluginsJson ensureJarCompatibility
       - name: Verify artifacts
@@ -44,6 +46,7 @@ jobs:
           name: cloudstream-extensions
           path: ${{ runner.temp }}/cloudstream-release
       - name: Publish successful build
+        if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           git config user.name 'github-actions[bot]'
