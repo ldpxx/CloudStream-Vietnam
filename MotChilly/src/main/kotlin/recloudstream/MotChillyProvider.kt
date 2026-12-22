@@ -138,7 +138,8 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
         val type = mime.substringBefore(';').trim().lowercase()
         return when {
             path.endsWith(".m3u8") || type == "application/vnd.apple.mpegurl" ||
-                type == "application/x-mpegurl" -> ExtractorLinkType.M3U8
+                type == "application/x-mpegurl" || type == "audio/mpegurl" ||
+                type == "audio/x-mpegurl" -> ExtractorLinkType.M3U8
             path.endsWith(".mpd") || type == "application/dash+xml" -> ExtractorLinkType.DASH
             path.endsWith(".mp4") || path.endsWith(".webm") ||
                 type == "video/mp4" || type == "video/webm" -> ExtractorLinkType.VIDEO
@@ -165,9 +166,15 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
                 " result=" + resultCode(response.code, challenge))
             if (!response.isSuccessful || challenge || mime != "text/html") return emptyList()
 
-            val candidates = response.document.select("video[src], video source[src]")
+            val candidates = response.document.select("video[src], video source[src], " +
+                "meta[property=og:video], meta[property=og:video:url], meta[property=og:video:secure_url], " +
+                "meta[itemprop=contentUrl], link[itemprop=contentUrl]")
                 .mapNotNull { element ->
-                    val raw = element.attr("src").trim()
+                    val raw = when (element.tagName()) {
+                        "meta" -> element.attr("content")
+                        "link" -> element.attr("href")
+                        else -> element.attr("src")
+                    }.trim()
                     if (raw.isBlank()) return@mapNotNull null
                     val mediaUrl = absolute(raw, url) ?: return@mapNotNull null
                     val type = publicMediaType(mediaUrl, element.attr("type")) ?: return@mapNotNull null
@@ -219,10 +226,12 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
             val body = response.text.trimStart('\uFEFF', ' ', '\r', '\n', '\t')
             val challenge = response.headers["cf-mitigated"]?.equals("challenge", true) == true
             val mime = mimeOnly(response.headers["content-type"])
+            val hls = if (response.isSuccessful && !challenge && link.type == ExtractorLinkType.M3U8) {
+                HlsManifestInspector.inspect(body)
+            } else null
+            if (hls != null) diagnostic("server=$number phase=hls_parse kind=" + hls.name)
             val valid = response.isSuccessful && !challenge && when (link.type) {
-                ExtractorLinkType.M3U8 ->
-                    body.lineSequence().firstOrNull()?.trim() == "#EXTM3U" &&
-                    body.lineSequence().any { it.startsWith("#EXTINF:") || it.startsWith("#EXT-X-STREAM-INF:") || it.startsWith("#EXT-X-PART:") }
+                ExtractorLinkType.M3U8 -> hls?.accepted == true
                 ExtractorLinkType.DASH -> Regex("""<(?:[a-zA-Z_][\w.-]*:)?MPD(?:\s|>)""").containsMatchIn(body)
                 else -> false
             }
@@ -243,7 +252,7 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        diagnostic("version=5 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
+        diagnostic("version=6 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
         val watchUrl = own(data, episodePath) ?: run {
             diagnostic("phase=watch result=INVALID_WATCH_URL")
             return false
