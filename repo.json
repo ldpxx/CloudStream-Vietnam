@@ -1,0 +1,8 @@
+{
+  "name": "CloudStream Vietnam - MotChilly v6 TEST",
+  "description": "Recovery beta, playback not yet verified",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds-v6-test/plugins.json"
+  ]
+}

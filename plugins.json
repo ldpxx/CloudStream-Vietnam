@@ -1,0 +1,22 @@
+[
+  {
+    "fileHash": "sha256-ff4885c2822f4ff9531e7ac1fb01168f5abf43d483ef40711c55a3d9061d840f",
+    "apiVersion": 1,
+    "repositoryUrl": "https://github.com/ldpxx/CloudStream-Vietnam",
+    "fileSize": 40673,
+    "status": 3,
+    "authors": [
+      "CloudStream Vietnam",
+      "Phisher98 (architecture reference)"
+    ],
+    "tvTypes": [
+      "Movie",
+      "TvSeries"
+    ],
+    "version": 6,
+    "internalName": "MotChilly",
+    "description": "MotChilly v6 recovery beta: lựa chọn máy chủ, kiểm tra HLS theo cấu trúc.",
+    "url": "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds-v6-test/MotChilly.cs3",
+    "name": "MotChilly"
+  }
+]
