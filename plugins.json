@@ -1,9 +1,9 @@
 [
   {
-    "fileHash": "sha256-ff4885c2822f4ff9531e7ac1fb01168f5abf43d483ef40711c55a3d9061d840f",
+    "fileHash": "sha256-083cfd78ee811d48f05e7b6091396296b863c7bca43a0f9fcc97f4d8c014af50",
     "apiVersion": 1,
     "repositoryUrl": "https://github.com/ldpxx/CloudStream-Vietnam",
-    "fileSize": 40673,
+    "fileSize": 44671,
     "status": 3,
     "authors": [
       "CloudStream Vietnam",
@@ -13,9 +13,9 @@
       "Movie",
       "TvSeries"
     ],
-    "version": 6,
+    "version": 7,
     "internalName": "MotChilly",
-    "description": "MotChilly v6 recovery beta: lựa chọn máy chủ, kiểm tra HLS theo cấu trúc.",
+    "description": "MotChilly v7 test: StreamC public player configuration adapter, validated HLS.",
     "url": "https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds-v6-test/MotChilly.cs3",
     "name": "MotChilly"
   }
