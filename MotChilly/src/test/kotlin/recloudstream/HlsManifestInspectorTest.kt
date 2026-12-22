@@ -19,5 +19,6 @@ class HlsManifestInspectorTest {
     @Test fun missingPartUri() = check(HlsManifestInspector.Kind.MISSING_URI, "#EXTM3U\n#EXT-X-PART:DURATION=0.5")
     @Test fun mixedPlaylistRejected() = check(HlsManifestInspector.Kind.MIXED_PLAYLIST, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvariant.m3u8\n#EXTINF:6,\nsegment.ts")
     @Test fun emptyPlaylist() = check(HlsManifestInspector.Kind.NO_PLAYABLE_ENTRIES, "#EXTM3U\n#EXT-X-ENDLIST")
+    @Test fun mediaWithByteRange() = check(HlsManifestInspector.Kind.MEDIA, "#EXTM3U\n#EXTINF:6,\n#EXT-X-BYTERANGE:200@0\nsegment.ts")
     @Test fun emptyBody() = check(HlsManifestInspector.Kind.EMPTY, "")
 }
