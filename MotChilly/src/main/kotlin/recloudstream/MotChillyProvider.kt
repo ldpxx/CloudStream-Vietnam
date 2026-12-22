@@ -132,7 +132,8 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
     }
 
     // Only standard, explicitly published HTML5 media elements. Never execute
-    // scripts, decode obfuscated URLs, solve challenges, or import credentials.
+    // scripts, solve challenges, or import credentials. The separate StreamC
+    // adapter reads public serialized player configuration only.
     private fun publicMediaType(url: String, mime: String = ""): ExtractorLinkType? {
         val path = URI(url).path.orEmpty().lowercase()
         val type = mime.substringBefore(';').trim().lowercase()
@@ -184,6 +185,15 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
             val links = mutableListOf<ExtractorLink>()
             for ((mediaUrl, type) in candidates) {
                 links.add(newExtractorLink(name, "$label · HTML5", mediaUrl, type) { referer = url })
+            }
+            if (StreamCResolver.supports(url)) {
+                val streamc = response.document.select("[data-obf]").take(3)
+                    .mapNotNull { StreamCResolver.resolve(url, it.attr("data-obf")) }
+                    .distinct().filter { mediaUrl -> candidates.none { it.first == mediaUrl } }
+                diagnostic("server=$number phase=streamc_config candidates=" + streamc.size)
+                for (mediaUrl in streamc) {
+                    links.add(newExtractorLink(name, "$label · StreamC", mediaUrl, ExtractorLinkType.M3U8) { referer = url })
+                }
             }
             links
         } catch (e: CancellationException) { throw e }
@@ -252,7 +262,7 @@ class MotChillyProvider(private val selectedServer: Int? = null) : MainAPI() {
     }
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
-        diagnostic("version=6 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
+        diagnostic("version=7 phase=start selected=" + (selectedServer?.toString() ?: "auto"))
         val watchUrl = own(data, episodePath) ?: run {
             diagnostic("phase=watch result=INVALID_WATCH_URL")
             return false
