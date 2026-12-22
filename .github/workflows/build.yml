@@ -64,3 +64,44 @@ jobs:
             git commit -m "Publish verified CloudStream build"
             git push origin builds
           fi
+      - name: Publish isolated v6 test repository
+        if: github.ref == 'refs/heads/motchilly-v6-recovery'
+        shell: bash
+        run: |
+          release="$RUNNER_TEMP/cloudstream-release"
+          python - "$release" <<'PY'
+          import json, pathlib, sys
+          release = pathlib.Path(sys.argv[1])
+          path = release / "plugins.json"
+          plugins = json.loads(path.read_text())
+          entry = next(p for p in plugins if p["internalName"] == "MotChilly")
+          assert entry["version"] == 6, entry["version"]
+          for field in ("url", "jarUrl"):
+              if field in entry:
+                  entry[field] = entry[field].replace("/builds/", "/builds-v6-test/")
+          path.write_text(json.dumps([entry], ensure_ascii=False, indent=2) + "\n")
+          (release / "repo.json").write_text(json.dumps({
+              "name": "CloudStream Vietnam - MotChilly v6 TEST",
+              "description": "Recovery beta, playback not yet verified",
+              "manifestVersion": 1,
+              "pluginLists": ["https://raw.githubusercontent.com/ldpxx/CloudStream-Vietnam/builds-v6-test/plugins.json"]
+          }, indent=2) + "\n")
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin builds-v6-test; then
+            git fetch origin builds-v6-test
+            git switch -c builds-v6-test --track origin/builds-v6-test
+          else
+            git switch --orphan builds-v6-test
+          fi
+          cp "$release/MotChilly.cs3" "$release/plugins.json" "$release/repo.json" .
+          git add -- MotChilly.cs3 plugins.json repo.json
+          if test -f "$release/MotChilly.jar"; then
+            cp "$release/MotChilly.jar" .
+            git add -- MotChilly.jar
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish MotChilly v6 recovery test repository"
+            git push origin builds-v6-test
+          fi
