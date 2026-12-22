@@ -1,8 +1,12 @@
-version = 5
+version = 6
 cloudstream {
-    description = "MotChilly (beta): chọn máy chủ, hỗ trợ nguồn HTML5 HTTPS công khai và xác thực MP4/HLS/DASH."
-    authors = listOf("CloudStream Vietnam")
+    description = "MotChilly v6 recovery beta: lựa chọn máy chủ, kiểm tra HLS theo cấu trúc."
+    authors = listOf("CloudStream Vietnam", "Phisher98 (architecture reference)")
     status = 3
     tvTypes = listOf("Movie", "TvSeries")
     isCrossPlatform = false
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
 }
